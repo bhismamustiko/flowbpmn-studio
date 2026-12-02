@@ -17,8 +17,8 @@ export interface ValidationIssue {
   detail?: string;
 }
 
-const TASKS = new Set(["bpmn:Task", "bpmn:UserTask", "bpmn:ManualTask", "bpmn:ServiceTask", "bpmn:ScriptTask", "bpmn:SendTask", "bpmn:ReceiveTask", "bpmn:BusinessRuleTask"]);
-const SUPPORTED = new Set([...TASKS, "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:ExclusiveGateway", "bpmn:SequenceFlow"]);
+export const TASK_TYPES = new Set(["bpmn:Task", "bpmn:UserTask", "bpmn:ManualTask", "bpmn:ServiceTask", "bpmn:ScriptTask", "bpmn:SendTask", "bpmn:ReceiveTask", "bpmn:BusinessRuleTask"]);
+const SUPPORTED = new Set([...TASK_TYPES, "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:ExclusiveGateway", "bpmn:SequenceFlow"]);
 const IGNORED = new Set(["bpmn:DataObject", "bpmn:DataObjectReference", "bpmn:DataStoreReference", "bpmn:TextAnnotation", "bpmn:Association", "bpmn:Group"]);
 
 const nameOf = (el: any): string => (el.name?.trim() as string) || el.id;
@@ -77,7 +77,7 @@ export async function validateBpmnXml(xml: string): Promise<ValidationIssue[]> {
     if (nOut(n) === 0) add("error", "noOutgoing", n);
     if (nIn(n) === 0) add("error", "noIncoming", n);
     else if (starts.length && !reached.has(n.id)) add("warning", "unreachable", n);
-    if (TASKS.has(n.$type) && !n.name?.trim()) add("info", "emptyName", n);
+    if (TASK_TYPES.has(n.$type) && !n.name?.trim()) add("info", "emptyName", n);
 
     if (n.$type === "bpmn:ExclusiveGateway") {
       const outs = out.get(n.id) ?? [];

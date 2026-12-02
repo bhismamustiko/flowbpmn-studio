@@ -16,3 +16,11 @@ body {
 /* Penanda hasil validasi pada kanvas */
 .has-error .djs-visual > :nth-child(1) { stroke: #dc2626 !important; stroke-width: 3px !important; }
 .has-warning .djs-visual > :nth-child(1) { stroke: #d97706 !important; stroke-width: 3px !important; }
+
+/* Status simulasi pada kanvas */
+.sim-running .djs-visual > :nth-child(1) { fill: #fde68a !important; stroke: #d97706 !important; stroke-width: 3px !important; }
+.sim-completed .djs-visual > :nth-child(1) { fill: #d1fae5 !important; stroke: #059669 !important; stroke-width: 2.5px !important; }
+.sim-error .djs-visual > :nth-child(1) { fill: #fee2e2 !important; stroke: #dc2626 !important; stroke-width: 3px !important; }
+.sim-skipped { opacity: 0.4; }
+.sim-flow-taken .djs-visual > path { stroke: #059669 !important; stroke-width: 3px !important; }
+.sim-flow-skipped { opacity: 0.3; }

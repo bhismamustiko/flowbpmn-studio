@@ -10,6 +10,8 @@ import type { Key } from "@/lib/i18n/dict";
 import LangSwitch from "@/components/shared/LangSwitch";
 import PropertiesPanel, { type PanelActions, type Selected } from "./PropertiesPanel";
 import ValidationPanel from "./ValidationPanel";
+import { DecisionCard, SimBar, SimPanel } from "./SimulationUI";
+import { useSimulation } from "./useSimulation";
 import { getProject, saveProjectXml, type Project } from "@/features/projects/repository";
 import { validateBpmnXml, type ValidationIssue } from "@/features/bpmn/validator";
 import { setTranslateLang, translateModule } from "@/features/bpmn/translate";
@@ -57,7 +59,10 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [sel, setSel] = useState<Selected | null>(null);
   const [err, setErr] = useState("");
-  const [tab, setTab] = useState<"props" | "valid">("props");
+  const [tab, setTab] = useState<"props" | "valid" | "sim">("props");
+  const sim = useSimulation(modeler);
+  const simReset = useRef(sim.reset);
+  useEffect(() => { simReset.current = sim.reset; });
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
 
   useEffect(() => { getProject(projectId).then(setProject).catch(() => setProject(null)); }, [projectId]);
@@ -112,6 +117,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
     m.on("commandStack.changed", () => {
       dirty.current = true;
       setStatus("unsaved");
+      simReset.current("edit");
       clearTimeout(saveTimer.current);
       saveTimer.current = setTimeout(() => void save(), 1500);
       clearTimeout(checkTimer.current);
@@ -142,6 +148,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
   const exportXml = async () => download(new Blob([(await modeler.current.saveXML({ format: true })).xml], { type: "application/xml" }), `${baseName}.bpmn`);
   const exportSvg = async () => download(new Blob([(await modeler.current.saveSVG()).svg], { type: "image/svg+xml" }), `${baseName}.svg`);
   const goBack = async () => { if (dirty.current) await save(); router.push("/"); };
+  const play = async () => { setTab("sim"); if ((await sim.start()) === "blocked") setTab("valid"); };
   const checkNow = async () => { setTab("valid"); setIssues(null); await runValidation(); };
   const focusElement = (id: string) => {
     const m = modeler.current;
@@ -176,7 +183,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
   const statusColor = { saved: "text-emerald-300", saving: "text-amber-300", unsaved: "text-amber-300", failed: "text-red-300" }[status];
   const errors = issues?.filter((i) => i.level === "error").length ?? 0;
   const warnings = issues?.filter((i) => i.level === "warning").length ?? 0;
-  const tabCls = (on: boolean) => `flex-1 border-b-2 px-2 py-2 text-xs font-semibold uppercase tracking-wider ${on ? "border-amber-400 text-[#14213d]" : "border-transparent text-slate-400 hover:text-slate-600"}`;
+  const tabCls = (on: boolean) => `flex-1 border-b-2 px-1 py-2 text-[11px] font-semibold uppercase tracking-wide ${on ? "border-amber-400 text-[#14213d]" : "border-transparent text-slate-400 hover:text-slate-600"}`;
 
   return (
     <div className="flex h-screen flex-col">
@@ -221,6 +228,13 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
 
         <main className="relative min-w-0 flex-1">
           <div ref={hostRef} className="canvas-dots h-full w-full" />
+          {project && !err && (
+            <>
+              {sim.decision && <DecisionCard key={sim.decision.seq} request={sim.decision.request} onSubmit={sim.submitDecision} />}
+              <SimBar state={sim.state} paused={sim.paused} speed={sim.speed} blocked={sim.blocked}
+                onPlay={() => void play()} onPause={sim.pause} onResume={sim.resume} onReset={() => sim.reset()} onSpeed={sim.setSpeed} />
+            </>
+          )}
           {(project === undefined || project === null || err) && (
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#faf8f4]/95 text-slate-600">
               {project === undefined && <p>{t("loading")}</p>}
@@ -239,9 +253,12 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
               {errors > 0 && <span className="ml-1 rounded-full bg-red-600 px-1.5 text-[10px] text-white">{errors}</span>}
               {warnings > 0 && <span className="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] text-white">{warnings}</span>}
             </button>
+            <button role="tab" aria-selected={tab === "sim"} className={tabCls(tab === "sim")} onClick={() => setTab("sim")}>{t("tabSimulation")}</button>
           </div>
           <div className="flex-1 overflow-y-auto p-4">
-            {tab === "props" ? <PropertiesPanel sel={sel} actions={actions} /> : <ValidationPanel issues={issues} onSelect={focusElement} />}
+            {tab === "props" && <PropertiesPanel sel={sel} actions={actions} />}
+            {tab === "valid" && <ValidationPanel issues={issues} onSelect={focusElement} />}
+            {tab === "sim" && <SimPanel log={sim.log} variables={sim.variables} note={sim.note} />}
           </div>
         </aside>
       </div>
