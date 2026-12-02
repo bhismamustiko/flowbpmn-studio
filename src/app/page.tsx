@@ -26,6 +26,9 @@ export default function Dashboard() {
     if (!file) return;
     const xml = await file.text();
     if (!isBpmnXml(xml)) { alert(t("invalidFile")); return; }
+    const { validateBpmnXml } = await import("@/features/bpmn/validator");
+    const bad = (await validateBpmnXml(xml)).find((i) => i.code === "xmlInvalid");
+    if (bad) { alert(`${t("invalidFile")}\n(${bad.detail ?? ""})`); return; }
     const p = await createProject(file.name.replace(/\.(bpmn|xml)$/i, ""), xml);
     router.push(`/editor/${p.id}`);
   };

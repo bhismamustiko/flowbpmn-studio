@@ -8,38 +8,65 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/i18n/dict";
 import LangSwitch from "@/components/shared/LangSwitch";
+import PropertiesPanel, { type PanelActions, type Selected } from "./PropertiesPanel";
+import ValidationPanel from "./ValidationPanel";
 import { getProject, saveProjectXml, type Project } from "@/features/projects/repository";
+import { validateBpmnXml, type ValidationIssue } from "@/features/bpmn/validator";
+import { setTranslateLang, translateModule } from "@/features/bpmn/translate";
 
 type SaveStatus = "saved" | "saving" | "unsaved" | "failed";
 const STATUS_KEY: Record<SaveStatus, Key> = { saved: "saved", saving: "saving", unsaved: "unsaved", failed: "saveFailed" };
-interface Selected { id: string; type: string; name: string }
 
 const ELEMENTS: { type: string; label: Key; icon: string }[] = [
   { type: "bpmn:StartEvent", label: "start", icon: "bpmn-icon-start-event-none" },
   { type: "bpmn:Task", label: "task", icon: "bpmn-icon-task" },
   { type: "bpmn:ExclusiveGateway", label: "gateway", icon: "bpmn-icon-gateway-xor" },
   { type: "bpmn:EndEvent", label: "end", icon: "bpmn-icon-end-event-none" },
+  { type: "bpmn:Participant", label: "pool", icon: "bpmn-icon-participant" },
 ];
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+function describe(el: any): Selected | null {
+  const bo = el?.businessObject;
+  if (!bo) return null;
+  const s: Selected = { id: el.id, type: el.type, name: bo.name ?? "", doc: bo.documentation?.[0]?.text ?? "" };
+  if (el.type === "bpmn:SequenceFlow" && bo.sourceRef?.$type === "bpmn:ExclusiveGateway") {
+    s.xorFlow = { body: bo.conditionExpression?.body ?? "", isDefault: bo.sourceRef.default === bo };
+  }
+  return s;
+}
+
+function download(blob: Blob, filename: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 export default function BpmnEditor({ projectId }: { projectId: string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const router = useRouter();
   const hostRef = useRef<HTMLDivElement>(null);
   const modeler = useRef<any>(null);
   const dirty = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const checkTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const marked = useRef(new Map<string, string>());
   const [project, setProject] = useState<Project | null | undefined>(undefined);
   const [status, setStatus] = useState<SaveStatus>("saved");
   const [sel, setSel] = useState<Selected | null>(null);
   const [err, setErr] = useState("");
+  const [tab, setTab] = useState<"props" | "valid">("props");
+  const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
 
   useEffect(() => { getProject(projectId).then(setProject).catch(() => setProject(null)); }, [projectId]);
+  useEffect(() => { setTranslateLang(lang); }, [lang]);
 
   const save = useCallback(async () => {
     const m = modeler.current;
     if (!m) return;
-    clearTimeout(timer.current);
+    clearTimeout(saveTimer.current);
     dirty.current = false;
     setStatus("saving");
     try {
@@ -52,29 +79,50 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
     }
   }, [projectId]);
 
+  const runValidation = useCallback(async () => {
+    const m = modeler.current;
+    if (!m) return;
+    try {
+      const { xml } = await m.saveXML();
+      const list = await validateBpmnXml(xml);
+      if (modeler.current !== m) return;
+      setIssues(list);
+      const canvas = m.get("canvas");
+      const registry = m.get("elementRegistry");
+      for (const [id, cls] of marked.current) { try { canvas.removeMarker(id, cls); } catch {} }
+      marked.current.clear();
+      for (const i of list) {
+        if (!i.elementId || i.level === "info" || !registry.get(i.elementId)) continue;
+        const cls = i.level === "error" ? "has-error" : "has-warning";
+        if (marked.current.get(i.elementId) === "has-error") continue;
+        marked.current.set(i.elementId, cls);
+        canvas.addMarker(i.elementId, cls);
+      }
+    } catch { /* validasi tidak boleh mengganggu pengeditan */ }
+  }, []);
+
   useEffect(() => {
     if (!project || !hostRef.current) return;
     let cancelled = false;
-    const m: any = new BpmnModeler({ container: hostRef.current });
+    const m: any = new BpmnModeler({ container: hostRef.current, additionalModules: [translateModule] });
     modeler.current = m;
     m.importXML(project.bpmnXml)
-      .then(() => { if (!cancelled) m.get("canvas").zoom("fit-viewport", "auto"); })
-      .catch((e: Error) => { if (!cancelled) setErr(`${e.message}`); });
+      .then(() => { if (!cancelled) { m.get("canvas").zoom("fit-viewport", "auto"); void runValidation(); } })
+      .catch((e: Error) => { if (!cancelled) setErr(e.message); });
     m.on("commandStack.changed", () => {
       dirty.current = true;
       setStatus("unsaved");
-      clearTimeout(timer.current);
-      timer.current = setTimeout(() => void save(), 1500);
+      clearTimeout(saveTimer.current);
+      saveTimer.current = setTimeout(() => void save(), 1500);
+      clearTimeout(checkTimer.current);
+      checkTimer.current = setTimeout(() => void runValidation(), 900);
     });
-    m.on("selection.changed", ({ newSelection }: any) => {
-      const e = newSelection[0];
-      setSel(e?.businessObject ? { id: e.id, type: e.type, name: e.businessObject.name ?? "" } : null);
-    });
-    m.on("element.changed", ({ element }: any) =>
-      setSel((s) => (s && s.id === element.id ? { ...s, name: element.businessObject.name ?? "" } : s)));
-    return () => { cancelled = true; clearTimeout(timer.current); m.destroy(); modeler.current = null; };
+    m.on("selection.changed", ({ newSelection }: any) => setSel(describe(newSelection[0])));
+    m.on("element.changed", ({ element }: any) => setSel((s) => (s && s.id === element.id ? describe(element) : s)));
+    const marks = marked.current;
+    return () => { cancelled = true; clearTimeout(saveTimer.current); clearTimeout(checkTimer.current); marks.clear(); m.destroy(); modeler.current = null; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project?.id, save]);
+  }, [project?.id, save, runValidation]);
 
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (dirty.current) e.preventDefault(); };
@@ -85,32 +133,54 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
   const startCreate = (ev: React.MouseEvent, type: string) => {
     const m = modeler.current;
     if (!m) return;
-    m.get("create").start(ev.nativeEvent, m.get("elementFactory").createShape({ type }));
+    const f = m.get("elementFactory");
+    m.get("create").start(ev.nativeEvent, type === "bpmn:Participant" ? f.createParticipantShape(true) : f.createShape({ type }));
   };
   const zoom = (f: number) => { const c = modeler.current?.get("canvas"); if (c) c.zoom(c.zoom() * f); };
   const fit = () => modeler.current?.get("canvas").zoom("fit-viewport", "auto");
-  const exportXml = async () => {
-    const { xml } = await modeler.current.saveXML({ format: true });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([xml], { type: "application/xml" }));
-    a.download = `${project?.name ?? "diagram"}.bpmn`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  };
+  const baseName = project?.name ?? "diagram";
+  const exportXml = async () => download(new Blob([(await modeler.current.saveXML({ format: true })).xml], { type: "application/xml" }), `${baseName}.bpmn`);
+  const exportSvg = async () => download(new Blob([(await modeler.current.saveSVG()).svg], { type: "image/svg+xml" }), `${baseName}.svg`);
   const goBack = async () => { if (dirty.current) await save(); router.push("/"); };
-  const applyName = (v: string) => {
+  const checkNow = async () => { setTab("valid"); setIssues(null); await runValidation(); };
+  const focusElement = (id: string) => {
     const m = modeler.current;
-    if (!m || !sel) return;
-    const el = m.get("elementRegistry").get(sel.id);
-    if (el && v !== sel.name) m.get("modeling").updateLabel(el, v);
+    const el = m?.get("elementRegistry").get(id);
+    if (!el) return;
+    m.get("selection").select(el);
+    m.get("canvas").scrollToElement(el);
+  };
+
+  const withEl = (fn: (m: any, el: any) => void) => {
+    const m = modeler.current;
+    const el = m && sel ? m.get("elementRegistry").get(sel.id) : null;
+    if (el) fn(m, el);
+  };
+  const actions: PanelActions = {
+    setName: (v) => withEl((m, el) => { if (v !== (el.businessObject.name ?? "")) m.get("modeling").updateLabel(el, v); }),
+    setDoc: (v) => withEl((m, el) => {
+      if (v === (el.businessObject.documentation?.[0]?.text ?? "")) return;
+      m.get("modeling").updateProperties(el, { documentation: v ? [m.get("bpmnFactory").create("bpmn:Documentation", { text: v })] : [] });
+    }),
+    setCondition: (body) => withEl((m, el) =>
+      m.get("modeling").updateProperties(el, { conditionExpression: body ? m.get("bpmnFactory").create("bpmn:FormalExpression", { body }) : undefined })),
+    setDefault: (on) => withEl((m, el) => {
+      const gateway = m.get("elementRegistry").get(el.businessObject.sourceRef.id);
+      m.get("modeling").updateProperties(gateway, { default: on ? el.businessObject : undefined });
+      if (on && el.businessObject.conditionExpression) m.get("modeling").updateProperties(el, { conditionExpression: undefined });
+      setSel(describe(el));
+    }),
   };
 
   const tb = "rounded-md px-2.5 py-1.5 text-xs font-medium text-white/90 hover:bg-white/10";
   const statusColor = { saved: "text-emerald-300", saving: "text-amber-300", unsaved: "text-amber-300", failed: "text-red-300" }[status];
+  const errors = issues?.filter((i) => i.level === "error").length ?? 0;
+  const warnings = issues?.filter((i) => i.level === "warning").length ?? 0;
+  const tabCls = (on: boolean) => `flex-1 border-b-2 px-2 py-2 text-xs font-semibold uppercase tracking-wider ${on ? "border-amber-400 text-[#14213d]" : "border-transparent text-slate-400 hover:text-slate-600"}`;
 
   return (
     <div className="flex h-screen flex-col">
-      <header className="flex items-center gap-1 bg-[#14213d] px-3 py-2 text-white">
+      <header className="flex flex-wrap items-center gap-1 bg-[#14213d] px-3 py-2 text-white">
         <button className={tb} onClick={goBack}>← {t("back")}</button>
         <span className="mx-3 max-w-[22ch] truncate text-sm font-semibold">{project?.name}</span>
         <button className={tb} onClick={() => modeler.current?.get("commandStack").undo()}>↶ {t("undo")}</button>
@@ -119,15 +189,18 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
         <button className={tb} onClick={() => zoom(1 / 1.25)}>− {t("zoomOut")}</button>
         <button className={tb} onClick={() => zoom(1.25)}>+ {t("zoomIn")}</button>
         <button className={tb} onClick={fit}>⤢ {t("fit")}</button>
+        <span className="mx-2 h-5 w-px bg-white/20" />
+        <button className={`${tb} bg-amber-400/90 !text-[#14213d] font-semibold hover:!bg-amber-300`} onClick={() => void checkNow()}>✓ {t("validate")}</button>
         <span className="flex-1" />
         <span className={`mr-3 text-xs ${statusColor}`} role="status">● {t(STATUS_KEY[status])}</span>
         <button className={`${tb} bg-white/10`} onClick={() => void save()}>{t("save")}</button>
         <button className={tb} onClick={() => void exportXml()}>⇩ {t("exportXml")}</button>
+        <button className={tb} onClick={() => void exportSvg()}>⇩ {t("exportSvg")}</button>
         <span className="ml-2"><LangSwitch /></span>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-28 flex-col gap-1 bg-[#1b2c4f] p-2 text-white">
+        <aside className="flex w-28 flex-col gap-1 overflow-y-auto bg-[#1b2c4f] p-2 text-white">
           <div className="px-1 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-white/50">{t("palette")}</div>
           {ELEMENTS.map((e) => (
             <button key={e.type} onMouseDown={(ev) => startCreate(ev, e.type)} title={t("paletteHint")}
@@ -158,28 +231,18 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
           )}
         </main>
 
-        <aside className="w-64 border-l border-slate-200 bg-white p-4">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t("properties")}</h2>
-          {sel ? (
-            <div className="mt-4 space-y-4 text-sm">
-              <div>
-                <div className="text-xs text-slate-500">{t("elementType")}</div>
-                <div className="font-medium text-[#14213d]">{sel.type.replace("bpmn:", "")}</div>
-                <div className="text-xs text-slate-400">{sel.id}</div>
-              </div>
-              {!sel.type.includes("Participant") && (
-                <label className="block">
-                  <span className="text-xs text-slate-500">{t("elementName")}</span>
-                  <input key={sel.id + sel.name} defaultValue={sel.name}
-                    onBlur={(e) => applyName(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
-                    className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-200" />
-                </label>
-              )}
-            </div>
-          ) : (
-            <p className="mt-4 text-sm text-slate-500">{t("noSelection")}</p>
-          )}
+        <aside className="flex w-72 flex-col border-l border-slate-200 bg-white">
+          <div className="flex border-b border-slate-200 px-2" role="tablist">
+            <button role="tab" aria-selected={tab === "props"} className={tabCls(tab === "props")} onClick={() => setTab("props")}>{t("properties")}</button>
+            <button role="tab" aria-selected={tab === "valid"} className={tabCls(tab === "valid")} onClick={() => setTab("valid")}>
+              {t("tabValidation")}
+              {errors > 0 && <span className="ml-1 rounded-full bg-red-600 px-1.5 text-[10px] text-white">{errors}</span>}
+              {warnings > 0 && <span className="ml-1 rounded-full bg-amber-500 px-1.5 text-[10px] text-white">{warnings}</span>}
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4">
+            {tab === "props" ? <PropertiesPanel sel={sel} actions={actions} /> : <ValidationPanel issues={issues} onSelect={focusElement} />}
+          </div>
         </aside>
       </div>
     </div>

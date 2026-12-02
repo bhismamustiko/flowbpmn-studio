@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { dict, type Key, type Lang } from "./dict";
 
-interface Ctx { lang: Lang; setLang: (l: Lang) => void; t: (k: Key) => string }
+interface Ctx { lang: Lang; setLang: (l: Lang) => void; t: (k: Key, params?: Record<string, string | number>) => string }
 const I18nContext = createContext<Ctx | null>(null);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
@@ -19,7 +19,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     setL(l);
     try { localStorage.setItem("flowbpmn-lang", l); } catch {}
   };
-  return <I18nContext.Provider value={{ lang, setLang, t: (k) => dict[lang][k] }}>{children}</I18nContext.Provider>;
+  return <I18nContext.Provider value={{ lang, setLang, t: (k, params) => Object.entries(params ?? {}).reduce((out, [n, v]) => out.replaceAll(`{${n}}`, String(v)), dict[lang][k] as string) }}>{children}</I18nContext.Provider>;
 }
 
 export function useI18n(): Ctx {

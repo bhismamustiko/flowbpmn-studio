@@ -12,3 +12,7 @@ body {
 }
 /* Palette bawaan bpmn-js disembunyikan; kita memakai palette sendiri (dwibahasa). */
 .djs-palette { display: none !important; }
+
+/* Penanda hasil validasi pada kanvas */
+.has-error .djs-visual > :nth-child(1) { stroke: #dc2626 !important; stroke-width: 3px !important; }
+.has-warning .djs-visual > :nth-child(1) { stroke: #d97706 !important; stroke-width: 3px !important; }
