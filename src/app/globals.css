@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+body {
+  background: #faf8f4;
+  color: #1b2333;
+  font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+}
+.canvas-dots {
+  background-color: #fffdf8;
+  background-image: radial-gradient(#d9d3c5 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+/* Palette bawaan bpmn-js disembunyikan; kita memakai palette sendiri (dwibahasa). */
+.djs-palette { display: none !important; }
