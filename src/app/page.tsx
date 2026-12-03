@@ -61,9 +61,7 @@ export default function Dashboard() {
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <button onClick={onNew} className="rounded-lg bg-[#14213d] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#1d2f55]">+ {t("newProject")}</button>
           <button onClick={() => fileRef.current?.click()} className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-[#14213d] hover:bg-slate-50">{t("importBpmn")}</button>
-          <button disabled title={t("aiSoon")} className="cursor-not-allowed rounded-lg border border-dashed border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-400">
-            ✦ {t("aiGenerator")} <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-700">{t("aiSoon")}</span>
-          </button>
+          <Link href="/ai" className="rounded-lg border border-amber-300 bg-amber-50 px-5 py-2.5 text-sm font-semibold text-[#14213d] hover:bg-amber-100">✦ {t("aiGenerator")}</Link>
           <input ref={fileRef} type="file" accept=".bpmn,.xml" hidden onChange={(e) => { void onImport(e.target.files?.[0]); e.target.value = ""; }} />
         </div>
 
