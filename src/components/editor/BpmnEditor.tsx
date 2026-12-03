@@ -61,6 +61,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"props" | "valid" | "sim">("props");
   const sim = useSimulation(modeler);
+  const refreshFromXml = sim.refreshFromXml;
   const simReset = useRef(sim.reset);
   useEffect(() => { simReset.current = sim.reset; });
   const [issues, setIssues] = useState<ValidationIssue[] | null>(null);
@@ -92,6 +93,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
       const list = await validateBpmnXml(xml);
       if (modeler.current !== m) return;
       setIssues(list);
+      refreshFromXml(xml);
       const canvas = m.get("canvas");
       const registry = m.get("elementRegistry");
       for (const [id, cls] of marked.current) { try { canvas.removeMarker(id, cls); } catch {} }
@@ -104,7 +106,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
         canvas.addMarker(i.elementId, cls);
       }
     } catch { /* validasi tidak boleh mengganggu pengeditan */ }
-  }, []);
+  }, [refreshFromXml]);
 
   useEffect(() => {
     if (!project || !hostRef.current) return;
@@ -258,7 +260,8 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
           <div className="flex-1 overflow-y-auto p-4">
             {tab === "props" && <PropertiesPanel sel={sel} actions={actions} />}
             {tab === "valid" && <ValidationPanel issues={issues} onSelect={focusElement} />}
-            {tab === "sim" && <SimPanel log={sim.log} variables={sim.variables} note={sim.note} />}
+            {tab === "sim" && <SimPanel log={sim.log} variables={sim.variables} note={sim.note}
+              picker={{ processes: sim.processes, procId: sim.procId, startId: sim.startId, locked: sim.state !== "idle", onProcess: sim.setProcess, onStart: sim.setStart }} />}
           </div>
         </aside>
       </div>

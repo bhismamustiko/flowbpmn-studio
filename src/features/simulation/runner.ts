@@ -1,5 +1,4 @@
-import type { CondValue } from "@/features/bpmn/condition";
-import type { DecisionRequest, EngineEvent, SimulationEngine } from "./engine";
+import type { DecisionAnswer, DecisionRequest, EngineEvent, SimulationEngine } from "./engine";
 
 export type RunnerStatus = "running" | "waiting" | "completed" | "error";
 
@@ -7,7 +6,7 @@ export type RunnerStatus = "running" | "waiting" | "completed" | "error";
 export interface SimView {
   onEvent(ev: EngineEvent): void;
   moveToken(flowId: string, progress: number): void;
-  askDecision(req: DecisionRequest): Promise<Record<string, CondValue>>;
+  askDecision(req: DecisionRequest): Promise<DecisionAnswer>;
   onStatus(s: RunnerStatus): void;
 }
 export interface Clock { now(): number; frame(cb: () => void): void }

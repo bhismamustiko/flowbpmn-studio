@@ -32,10 +32,25 @@ describe("validator BPMN", () => {
   it("XOR dengan kondisi dan default valid", async () =>
     expect(await validateBpmnXml(wrap(XOR('default="f3"', flow("f2", "G", "A", "x == true"), flow("f3", "G", "B"))))).toEqual([]));
 
-  it("XOR tanpa kondisi dan tanpa default ditandai", async () => {
-    const c = await codes(wrap(XOR("", flow("f2", "G", "A"), flow("f3", "G", "B"))));
-    expect(c.filter((x) => x === "xorMissingCondition")).toHaveLength(2);
+  it("XOR tanpa kondisi sama sekali = mode pilih manual (info, bukan error)", async () => {
+    const issues = await validateBpmnXml(wrap(XOR("", flow("f2", "G", "A"), flow("f3", "G", "B"))));
+    expect(issues).toEqual([expect.objectContaining({ level: "info", code: "xorManual", elementId: "G" })]);
+  });
+
+  it("XOR campuran (sebagian bersyarat, sebagian tidak, tanpa default) ditandai", async () => {
+    const c = await codes(wrap(XOR("", flow("f2", "G", "A", "x == true"), flow("f3", "G", "B"))));
+    expect(c).toContain("xorMissingCondition");
     expect(c).toContain("xorNoDefault");
+  });
+
+  it("proses dengan beberapa Start Event hanya diberi info", async () => {
+    const xml = wrap(`<bpmn:startEvent id="S1" name="A"/><bpmn:startEvent id="S2" name="B"/><bpmn:task id="T" name="T"/><bpmn:endEvent id="E"/>${flow("f1", "S1", "T")}${flow("f2", "S2", "T")}${flow("f3", "T", "E")}`);
+    expect(await validateBpmnXml(xml)).toEqual([expect.objectContaining({ level: "info", code: "multipleStart", detail: "2" })]);
+  });
+
+  it("event perantara (pesan/timer) didukung dan tidak diberi peringatan", async () => {
+    const xml = wrap(`<bpmn:startEvent id="S"/><bpmn:intermediateCatchEvent id="I" name="Tunggu"><bpmn:messageEventDefinition/></bpmn:intermediateCatchEvent><bpmn:endEvent id="E"/>${flow("f1", "S", "I")}${flow("f2", "I", "E")}`);
+    expect(await validateBpmnXml(xml)).toEqual([]);
   });
 
   it("kondisi dengan format tidak dikenal ditandai", async () =>

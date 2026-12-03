@@ -9,14 +9,14 @@ import { LINEAR, LOOP, XOR, flow, wrap } from "./helpers";
 type Answers = Record<string, CondValue>[];
 /** Menjalankan mesin sampai selesai; jawaban keputusan diambil berurutan dari `answers`. */
 async function run(xml: string, answers: Answers = [], max = 500) {
-  const engine = new SimulationEngine(await buildGraph(xml), max);
+  const engine = new SimulationEngine(await buildGraph(xml), { maxSteps: max });
   const events: EngineEvent[] = [];
   const asked: EngineEvent[] = [];
   let ev = engine.advance();
   for (let i = 0; i < 2000; i++) {
     events.push(ev);
     if (ev.type === "finish" || ev.type === "error") break;
-    if (ev.type === "decision") { asked.push(ev); ev = engine.advance(answers.shift() ?? {}); continue; }
+    if (ev.type === "decision") { asked.push(ev); ev = engine.advance({ values: answers.shift() ?? {} }); continue; }
     ev = engine.advance();
   }
   return { engine, events, asked };
@@ -141,5 +141,84 @@ describe("posisi token pada panah", () => {
     expect(pointAt(pts, 0.75)).toEqual({ x: 10, y: 5 });
     expect(pointAt(pts, 1)).toEqual({ x: 10, y: 10 });
     expect(pointAt([], 0.5)).toBeNull();
+  });
+});
+
+describe("tahap A: gateway tanpa kondisi, event perantara, pemilihan proses", () => {
+  const MANUAL = wrap(
+    `<bpmn:startEvent id="S"/><bpmn:exclusiveGateway id="G" name="Status?"/><bpmn:task id="A" name="Proses A"/><bpmn:task id="B" name="Proses B"/><bpmn:endEvent id="E"/>` +
+    `${flow("f1", "S", "G")}<bpmn:sequenceFlow id="f2" name="Ditolak" sourceRef="G" targetRef="A"/><bpmn:sequenceFlow id="f3" sourceRef="G" targetRef="B"/>${flow("f4", "A", "E")}${flow("f5", "B", "E")}`,
+  );
+
+  it("gateway tanpa kondisi meminta pilihan cabang manual dengan nama cabang", async () => {
+    const engine = new SimulationEngine(await buildGraph(MANUAL));
+    let ev = engine.advance();
+    while (ev.type !== "decision") ev = engine.advance();
+    expect(ev.request.manual).toBe(true);
+    expect(ev.request.variables).toEqual([]);
+    expect(ev.request.branches.map((b) => [b.flowId, b.label, b.named, b.targetName])).toEqual([["f2", "Ditolak", true, "Proses A"], ["f3", "→ Proses B", false, "Proses B"]]);
+  });
+
+  it("memilih cabang manual mengikuti cabang itu; cabang lain skipped", async () => {
+    const engine = new SimulationEngine(await buildGraph(MANUAL));
+    let ev = engine.advance();
+    while (ev.type !== "decision") ev = engine.advance();
+    const take = engine.advance({ values: {}, flowId: "f2" });
+    expect(take).toMatchObject({ type: "take", flowId: "f2", flowName: "Ditolak", toName: "Proses A", skippedFlows: ["f3", "f5"], skippedNodes: ["B"] });
+    while (ev.type !== "finish" && ev.type !== "error") ev = engine.advance();
+    expect(ev.type).toBe("finish");
+    expect(engine.nodeStatus).toMatchObject({ A: "completed", B: "skipped", E: "completed" });
+  });
+
+  it("jawaban manual yang tidak valid tidak memajukan token (ditanya ulang)", async () => {
+    const engine = new SimulationEngine(await buildGraph(MANUAL));
+    let ev = engine.advance();
+    while (ev.type !== "decision") ev = engine.advance();
+    expect(engine.advance({ values: {}, flowId: "tidak-ada" }).type).toBe("decision");
+    expect(engine.advance({ values: {}, flowId: "f3" }).type).toBe("take");
+  });
+
+  it("event perantara dilewati dengan keterangan jenisnya, bukan peringatan", async () => {
+    const xml = wrap(
+      `<bpmn:startEvent id="S"/><bpmn:intermediateCatchEvent id="M" name="Terima email"><bpmn:messageEventDefinition/></bpmn:intermediateCatchEvent>` +
+      `<bpmn:intermediateCatchEvent id="T" name="Tiap hari"><bpmn:timerEventDefinition/></bpmn:intermediateCatchEvent>` +
+      `<bpmn:intermediateThrowEvent id="X" name="Kirim"><bpmn:messageEventDefinition/></bpmn:intermediateThrowEvent><bpmn:endEvent id="E"/>` +
+      `${flow("f1", "S", "M")}${flow("f2", "M", "T")}${flow("f3", "T", "X")}${flow("f4", "X", "E")}`,
+    );
+    const { events } = await run(xml);
+    const enters = events.filter((e) => e.type === "enter" && e.nodeType === "event") as Extract<EngineEvent, { type: "enter" }>[];
+    expect(enters.map((e) => [e.nodeId, e.eventKind, e.catching, e.warning])).toEqual([["M", "message", true, undefined], ["T", "timer", true, undefined], ["X", "message", false, undefined]]);
+    expect(events.at(-1)?.type).toBe("finish");
+  });
+
+  const POOLS =
+    `<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="x">` +
+    `<bpmn:collaboration id="C"><bpmn:participant id="Pa" name="Pemohon" processRef="P1"/><bpmn:participant id="Pb" name="Petugas" processRef="P2"/></bpmn:collaboration>` +
+    `<bpmn:process id="P1"><bpmn:startEvent id="S1" name="Mulai A"/><bpmn:endEvent id="E1"/>${flow("a1", "S1", "E1")}</bpmn:process>` +
+    `<bpmn:process id="P2"><bpmn:startEvent id="S2" name="Email masuk"/><bpmn:startEvent id="S3" name="Jadwal"/><bpmn:task id="T2" name="Kerjakan"/><bpmn:endEvent id="E2"/>${flow("b1", "S2", "T2")}${flow("b2", "S3", "T2")}${flow("b3", "T2", "E2")}</bpmn:process>` +
+    `</bpmn:definitions>`;
+
+  it("graf mencatat tiap Pool sebagai proses dengan Start Event-nya", async () => {
+    const g = await buildGraph(POOLS);
+    expect(g.processes).toEqual([
+      { id: "P1", name: "Pemohon", starts: [{ id: "S1", name: "Mulai A" }] },
+      { id: "P2", name: "Petugas", starts: [{ id: "S2", name: "Email masuk" }, { id: "S3", name: "Jadwal" }] },
+    ]);
+    expect(g.nodes.get("T2")?.processId).toBe("P2");
+  });
+
+  it("mesin memulai dari Start Event yang dipilih dan hanya menelusuri prosesnya", async () => {
+    const g = await buildGraph(POOLS);
+    const engine = new SimulationEngine(g, { startId: "S3" });
+    const entered: string[] = [];
+    let ev = engine.advance();
+    while (ev.type !== "finish" && ev.type !== "error") { if (ev.type === "enter") entered.push(ev.nodeId); ev = engine.advance(); }
+    expect(entered).toEqual(["S3", "T2", "E2"]);
+    expect(engine.nodeStatus).toMatchObject({ S3: "completed", S2: "skipped", S1: "skipped", E1: "skipped" });
+  });
+
+  it("startId yang tidak ada diabaikan: memakai Start Event pertama", async () => {
+    const engine = new SimulationEngine(await buildGraph(POOLS), { startId: "nope" });
+    expect(engine.advance()).toMatchObject({ type: "enter", nodeId: "S1" });
   });
 });

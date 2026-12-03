@@ -19,7 +19,7 @@ describe("file contoh: loop pemeriksaan berkas", () => {
     let ev: EngineEvent = engine.advance();
     while (ev.type !== "finish" && ev.type !== "error") {
       if (ev.type === "enter") enters.push(ev.nodeId);
-      ev = ev.type === "decision" ? engine.advance(answers.shift()) : engine.advance();
+      ev = ev.type === "decision" ? engine.advance({ values: answers.shift() ?? {} }) : engine.advance();
     }
     expect(ev.type).toBe("finish");
     expect(enters.filter((n) => n === "Task_Periksa")).toHaveLength(3);

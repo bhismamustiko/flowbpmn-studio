@@ -15,7 +15,7 @@ function makeView(answers: Record<string, CondValue>[] = [], never = false) {
     onEvent: (e) => log.events.push(e),
     moveToken: (id, p) => log.moves.push([id, p]),
     onStatus: (s) => log.status.push(s),
-    askDecision: (req) => { log.asked.push(req); return never ? new Promise(() => {}) : Promise.resolve(answers.shift() ?? {}); },
+    askDecision: (req) => { log.asked.push(req); return never ? new Promise(() => {}) : Promise.resolve({ values: answers.shift() ?? {} }); },
   };
   return { log, view };
 }
@@ -90,5 +90,25 @@ describe("runner simulasi", () => {
     const runner = await setup(LOOP.replace('default="f4"', ""), view);
     await runner.run();
     expect(log.status.at(-1)).toBe("error");
+  });
+});
+
+describe("runner: gateway tanpa kondisi", () => {
+  it("meminta pilihan cabang manual lalu mengikuti cabang yang dipilih", async () => {
+    const xml = (await import("./helpers")).wrap(
+      `<bpmn:startEvent id="S"/><bpmn:exclusiveGateway id="G" name="Status?"/><bpmn:task id="A" name="A"/><bpmn:task id="B" name="B"/><bpmn:endEvent id="E"/>` +
+      `<bpmn:sequenceFlow id="f1" sourceRef="S" targetRef="G"/><bpmn:sequenceFlow id="f2" name="Ya" sourceRef="G" targetRef="A"/><bpmn:sequenceFlow id="f3" name="Tidak" sourceRef="G" targetRef="B"/>` +
+      `<bpmn:sequenceFlow id="f4" sourceRef="A" targetRef="E"/><bpmn:sequenceFlow id="f5" sourceRef="B" targetRef="E"/>`,
+    );
+    const log: { events: EngineEvent[]; asked: DecisionRequest[] } = { events: [], asked: [] };
+    const view: SimView = {
+      onEvent: (e) => log.events.push(e), moveToken: () => {}, onStatus: () => {},
+      askDecision: async (req) => { log.asked.push(req); return { values: {}, flowId: "f3" }; },
+    };
+    await (await setup(xml, view)).run();
+    expect(log.asked[0].manual).toBe(true);
+    expect(log.events.some((e) => e.type === "enter" && e.nodeId === "B")).toBe(true);
+    expect(log.events.some((e) => e.type === "enter" && e.nodeId === "A")).toBe(false);
+    expect(log.events.at(-1)?.type).toBe("finish");
   });
 });

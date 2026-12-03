@@ -6,7 +6,7 @@ export type IssueLevel = "error" | "warning" | "info";
 export type IssueCode =
   | "xmlInvalid" | "noStart" | "noEnd" | "multipleStart" | "startNoOutgoing" | "startHasIncoming"
   | "endNoIncoming" | "noOutgoing" | "noIncoming" | "unreachable" | "xorMissingCondition"
-  | "xorNoDefault" | "xorBadDefault" | "conditionInvalid" | "unsupported" | "emptyName" | "brokenFlow";
+  | "xorNoDefault" | "xorManual" | "xorBadDefault" | "conditionInvalid" | "unsupported" | "emptyName" | "brokenFlow";
 
 export interface ValidationIssue {
   level: IssueLevel;
@@ -18,7 +18,7 @@ export interface ValidationIssue {
 }
 
 export const TASK_TYPES = new Set(["bpmn:Task", "bpmn:UserTask", "bpmn:ManualTask", "bpmn:ServiceTask", "bpmn:ScriptTask", "bpmn:SendTask", "bpmn:ReceiveTask", "bpmn:BusinessRuleTask"]);
-const SUPPORTED = new Set([...TASK_TYPES, "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:ExclusiveGateway", "bpmn:SequenceFlow"]);
+const SUPPORTED = new Set([...TASK_TYPES, "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:ExclusiveGateway", "bpmn:SequenceFlow", "bpmn:IntermediateCatchEvent", "bpmn:IntermediateThrowEvent"]);
 const IGNORED = new Set(["bpmn:DataObject", "bpmn:DataObjectReference", "bpmn:DataStoreReference", "bpmn:TextAnnotation", "bpmn:Association", "bpmn:Group"]);
 
 const nameOf = (el: any): string => (el.name?.trim() as string) || el.id;
@@ -53,7 +53,10 @@ export async function validateBpmnXml(xml: string): Promise<ValidationIssue[]> {
 
   const starts = nodes.filter((n) => n.$type === "bpmn:StartEvent");
   if (starts.length === 0) add("error", "noStart");
-  if (starts.length > 1) starts.forEach((s) => add("warning", "multipleStart", s));
+  for (const p of processes) {
+    const own = (p.flowElements ?? []).filter((n: any) => n.$type === "bpmn:StartEvent");
+    if (own.length > 1) add("info", "multipleStart", own[0], { detail: String(own.length) });
+  }
   if (!nodes.some((n) => n.$type === "bpmn:EndEvent")) add("error", "noEnd");
 
   // keterjangkauan dari Start Event
@@ -83,10 +86,13 @@ export async function validateBpmnXml(xml: string): Promise<ValidationIssue[]> {
       const outs = out.get(n.id) ?? [];
       if (n.default && !outs.some((f) => f.id === n.default.id)) add("error", "xorBadDefault", n);
       if (outs.length > 1) {
-        if (!n.default) add("warning", "xorNoDefault", n);
-        for (const f of outs) {
-          const body: string | undefined = f.conditionExpression?.body?.trim();
-          if (!body && n.default?.id !== f.id) add("error", "xorMissingCondition", f, { name: nameOf(n) });
+        if (!outs.some((f) => f.conditionExpression?.body?.trim())) add("info", "xorManual", n);
+        else {
+          if (!n.default) add("warning", "xorNoDefault", n);
+          for (const f of outs) {
+            const body: string | undefined = f.conditionExpression?.body?.trim();
+            if (!body && n.default?.id !== f.id) add("error", "xorMissingCondition", f, { name: nameOf(n) });
+          }
         }
       }
       for (const f of outs) {

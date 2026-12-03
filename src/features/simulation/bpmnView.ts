@@ -1,12 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import type { CondValue } from "@/features/bpmn/condition";
-import type { DecisionRequest, EngineEvent } from "./engine";
+import type { DecisionAnswer, DecisionRequest, EngineEvent } from "./engine";
 import { pointAt } from "./geometry";
 import type { RunnerStatus, SimView } from "./runner";
 
 interface Hooks {
   onEvent: (ev: EngineEvent) => void;
-  ask: (req: DecisionRequest) => Promise<Record<string, CondValue>>;
+  ask: (req: DecisionRequest) => Promise<DecisionAnswer>;
   status: (s: RunnerStatus) => void;
 }
 

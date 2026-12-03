@@ -1,20 +1,23 @@
 import type { CondValue } from "@/features/bpmn/condition";
 import { evaluateCondition } from "./evaluate";
-import type { SimFlow, SimGraph, SimNode, SimNodeType } from "./graph";
+import type { EventKind, SimFlow, SimGraph, SimNode, SimNodeType } from "./graph";
 
 export type NodeStatus = "pending" | "running" | "completed" | "skipped" | "error";
 export type FlowStatus = "idle" | "taken" | "skipped";
 export type EngineErrorCode = "noStart" | "maxSteps" | "noMatch" | "deadEnd" | "unsupportedBranch" | "badCondition";
 
 export interface DecisionVariable { name: string; kind: "boolean" | "number" | "text"; value?: CondValue }
-export interface DecisionBranch { flowId: string; label: string; condition: string; isDefault: boolean }
-export interface DecisionRequest { gatewayId: string; gatewayName: string; variables: DecisionVariable[]; branches: DecisionBranch[] }
+export interface DecisionBranch { flowId: string; label: string; named: boolean; targetName: string; condition: string; isDefault: boolean }
+/** manual = gateway tanpa kondisi sama sekali: pengguna memilih cabang. */
+export interface DecisionRequest { gatewayId: string; gatewayName: string; manual: boolean; variables: DecisionVariable[]; branches: DecisionBranch[] }
+export interface DecisionAnswer { values: Record<string, CondValue>; flowId?: string }
+export interface SimOptions { startId?: string; maxSteps?: number }
 
 export type EngineEvent =
-  | { type: "enter"; nodeId: string; nodeName: string; nodeType: SimNodeType; bpmnType: string; warning?: "unsupported" }
+  | { type: "enter"; nodeId: string; nodeName: string; nodeType: SimNodeType; bpmnType: string; eventKind?: EventKind; catching?: boolean; warning?: "unsupported" }
   | { type: "complete"; nodeId: string; nodeName: string; nodeType: SimNodeType }
   | { type: "decision"; request: DecisionRequest }
-  | { type: "take"; flowId: string; from: string; to: string; fromName: string; toName: string; skippedFlows: string[]; skippedNodes: string[] }
+  | { type: "take"; flowId: string; flowName: string; from: string; to: string; fromName: string; toName: string; skippedFlows: string[]; skippedNodes: string[] }
   | { type: "finish"; skippedFlows: string[]; skippedNodes: string[] }
   | { type: "error"; code: EngineErrorCode; nodeId?: string; nodeName?: string; detail?: string; max: number };
 
@@ -29,10 +32,15 @@ export class SimulationEngine {
   steps = 0;
   private phase: Phase = "start";
   private at = "";
+  private maxSteps: number;
+  private startId: string | null;
+  private manual = false;
   private terminal: EngineEvent | null = null;
   private pending: EngineEvent | null = null;
 
-  constructor(private g: SimGraph, private maxSteps = 500) {
+  constructor(private g: SimGraph, opts: SimOptions = {}) {
+    this.maxSteps = opts.maxSteps ?? 500;
+    this.startId = opts.startId && g.nodes.has(opts.startId) ? opts.startId : g.startId;
     g.nodes.forEach((n) => (this.nodeStatus[n.id] = "pending"));
     g.flows.forEach((f) => (this.flowStatus[f.id] = "idle"));
   }
@@ -40,12 +48,12 @@ export class SimulationEngine {
   get isFinished() { return this.phase === "done"; }
   private node = () => this.g.nodes.get(this.at)!;
 
-  advance(values?: Record<string, CondValue>): EngineEvent {
+  advance(answer?: DecisionAnswer): EngineEvent {
     switch (this.phase) {
       case "done": return this.terminal!;
       case "start":
-        if (!this.g.startId) return this.fail("noStart");
-        this.at = this.g.startId;
+        if (!this.startId) return this.fail("noStart");
+        this.at = this.startId;
         this.phase = "enter";
         return this.advance();
       case "enter": {
@@ -53,7 +61,7 @@ export class SimulationEngine {
         const n = this.node();
         this.nodeStatus[n.id] = "running";
         this.phase = "complete";
-        return { type: "enter", nodeId: n.id, nodeName: label(n), nodeType: n.type, bpmnType: n.bpmnType, warning: n.type === "other" ? "unsupported" : undefined };
+        return { type: "enter", nodeId: n.id, nodeName: label(n), nodeType: n.type, bpmnType: n.bpmnType, eventKind: n.eventKind, catching: n.catching, warning: n.type === "other" ? "unsupported" : undefined };
       }
       case "complete": {
         const n = this.node();
@@ -69,7 +77,7 @@ export class SimulationEngine {
         return (this.terminal = { type: "finish", skippedFlows, skippedNodes });
       }
       case "route": return this.route();
-      case "waiting": return values ? this.resolve(values) : this.pending!;
+      case "waiting": return answer ? this.resolve(answer) : this.pending!;
     }
   }
 
@@ -80,6 +88,7 @@ export class SimulationEngine {
     if (outs.length === 1) return this.take(outs[0], outs);
     if (n.type !== "xor") return this.fail("unsupportedBranch", n);
 
+    this.manual = outs.every((f) => !f.conditionRaw);
     const vars = new Map<string, DecisionVariable>();
     for (const f of outs) {
       const c = f.condition;
@@ -87,19 +96,26 @@ export class SimulationEngine {
       const kind = typeof c.value === "boolean" ? "boolean" : typeof c.value === "number" ? "number" : "text";
       vars.set(c.variable, { name: c.variable, kind, value: this.variables[c.variable] });
     }
-    if (vars.size === 0) return this.resolve({});
+    if (!this.manual && vars.size === 0) return this.resolve({ values: {} });
     this.phase = "waiting";
     const request: DecisionRequest = {
-      gatewayId: n.id, gatewayName: label(n), variables: [...vars.values()],
-      branches: outs.map((f) => ({ flowId: f.id, label: f.name || `→ ${label(this.g.nodes.get(f.target)!)}`, condition: f.conditionRaw, isDefault: f.isDefault })),
+      gatewayId: n.id, gatewayName: label(n), manual: this.manual, variables: [...vars.values()],
+      branches: outs.map((f) => {
+        const target = label(this.g.nodes.get(f.target)!);
+        return { flowId: f.id, label: f.name || `→ ${target}`, named: !!f.name, targetName: target, condition: f.conditionRaw, isDefault: f.isDefault };
+      }),
     };
     return (this.pending = { type: "decision", request });
   }
 
-  private resolve(values: Record<string, CondValue>): EngineEvent {
-    Object.assign(this.variables, values);
+  private resolve(answer: DecisionAnswer): EngineEvent {
     const n = this.node();
     const outs = n.outgoing.map((id) => this.g.flows.get(id)!);
+    if (this.manual) {
+      const picked = outs.find((f) => f.id === answer.flowId);
+      return picked ? this.take(picked, outs) : this.pending!;
+    }
+    Object.assign(this.variables, answer.values);
     const bad = outs.find((f) => !f.isDefault && f.conditionRaw && !f.condition);
     if (bad) return this.fail("badCondition", n, bad.conditionRaw);
     const chosen =
@@ -115,7 +131,7 @@ export class SimulationEngine {
     const from = this.node(), to = this.g.nodes.get(f.target)!;
     this.at = to.id;
     this.phase = "enter";
-    return { type: "take", flowId: f.id, from: from.id, to: to.id, fromName: label(from), toName: label(to), skippedFlows, skippedNodes };
+    return { type: "take", flowId: f.id, flowName: f.name, from: from.id, to: to.id, fromName: label(from), toName: label(to), skippedFlows, skippedNodes };
   }
 
   /** Menandai alur yang tidak dipilih sebagai skipped; node ikut skipped jika semua alur masuknya skipped. */

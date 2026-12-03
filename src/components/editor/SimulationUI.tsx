@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/i18n/dict";
 import type { CondValue } from "@/features/bpmn/condition";
-import type { DecisionRequest, EngineEvent } from "@/features/simulation/engine";
+import type { DecisionAnswer, DecisionRequest, EngineEvent } from "@/features/simulation/engine";
+import type { SimProcess } from "@/features/simulation/graph";
 import type { SimState } from "./useSimulation";
 
 type T = (k: Key, p?: Record<string, string | number>) => string;
@@ -11,9 +12,15 @@ const SPEEDS = [0.5, 1, 2, 4];
 
 export function formatEvent(ev: EngineEvent, t: T): { text: string; tone: "ok" | "warn" | "err" | "info" } {
   switch (ev.type) {
-    case "enter": return { text: t("sim_enter", { name: ev.nodeName }) + (ev.warning ? ` — ${t("w_unsupported", { name: ev.nodeName, type: ev.bpmnType })}` : ""), tone: ev.warning ? "warn" : "info" };
+    case "enter": {
+      if (ev.nodeType === "event") {
+        const k: Key = ev.catching ? (ev.eventKind === "message" ? "sim_waitMessage" : ev.eventKind === "timer" ? "sim_waitTimer" : "sim_passEvent") : ev.eventKind === "message" ? "sim_sendMessage" : "sim_passEvent";
+        return { text: t(k, { name: ev.nodeName }), tone: "warn" };
+      }
+      return { text: t("sim_enter", { name: ev.nodeName }) + (ev.warning ? ` — ${t("w_unsupported", { name: ev.nodeName, type: ev.bpmnType })}` : ""), tone: ev.warning ? "warn" : "info" };
+    }
     case "complete": return { text: t("sim_complete", { name: ev.nodeName }), tone: "ok" };
-    case "take": return { text: t("sim_take", { from: ev.fromName, to: ev.toName }), tone: "info" };
+    case "take": return { text: ev.flowName ? t("sim_takeLabeled", { from: ev.fromName, to: ev.toName, label: ev.flowName }) : t("sim_take", { from: ev.fromName, to: ev.toName }), tone: "info" };
     case "decision": return { text: t("sim_decision", { name: ev.request.gatewayName }), tone: "warn" };
     case "finish": return { text: t("sim_finish"), tone: "ok" };
     case "error": return { text: t(`e_${ev.code}` as Key, { name: ev.nodeName ?? "", detail: ev.detail ?? "", n: ev.max }), tone: "err" };
@@ -56,16 +63,38 @@ export function SimBar(p: {
   );
 }
 
-export function DecisionCard({ request, onSubmit }: { request: DecisionRequest; onSubmit: (v: Record<string, CondValue>) => void }) {
+export function DecisionCard({ request, onSubmit }: { request: DecisionRequest; onSubmit: (a: DecisionAnswer) => void }) {
   const { t } = useI18n();
   const [vals, setVals] = useState<Record<string, string>>(() =>
     Object.fromEntries(request.variables.map((v) => [v.name, v.value === undefined ? (v.kind === "boolean" ? "true" : "") : String(v.value)])));
   const ready = request.variables.every((v) => v.kind !== "number" || (vals[v.name]?.trim() !== "" && !Number.isNaN(Number(vals[v.name]))));
-  const submit = () => onSubmit(Object.fromEntries(request.variables.map((v) => [v.name, v.kind === "boolean" ? vals[v.name] === "true" : v.kind === "number" ? Number(vals[v.name]) : vals[v.name] ?? ""])));
+  const submit = () => onSubmit({ values: Object.fromEntries(request.variables.map((v) => [v.name, v.kind === "boolean" ? vals[v.name] === "true" : v.kind === "number" ? Number(vals[v.name]) : vals[v.name] ?? ""])) });
   const field = "mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-200";
+  const box = "absolute left-1/2 top-4 w-[22rem] max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-amber-300 bg-white p-4 shadow-xl";
+  const title = t("decisionTitle", { name: request.gatewayName });
+
+  if (request.manual) {
+    return (
+      <div className={box} role="dialog" aria-label={title}>
+        <h3 className="text-sm font-semibold text-[#14213d]">◆ {title}</h3>
+        <p className="mt-1 text-xs text-slate-500">{t("manualHint")}</p>
+        <ul className="mt-3 space-y-2">
+          {request.branches.map((b) => (
+            <li key={b.flowId}>
+              <button onClick={() => onSubmit({ values: {}, flowId: b.flowId })}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-left text-sm font-medium text-[#14213d] hover:border-[#14213d] hover:bg-slate-50">
+                {b.label}
+                {b.named && <span className="block text-xs font-normal text-slate-500">→ {b.targetName}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
   return (
-    <div className="absolute left-1/2 top-4 w-[22rem] max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-amber-300 bg-white p-4 shadow-xl" role="dialog" aria-label={t("decisionTitle", { name: request.gatewayName })}>
-      <h3 className="text-sm font-semibold text-[#14213d]">◆ {t("decisionTitle", { name: request.gatewayName })}</h3>
+    <div className={box} role="dialog" aria-label={title}>
+      <h3 className="text-sm font-semibold text-[#14213d]">◆ {title}</h3>
       <p className="mt-1 text-xs text-slate-500">{t("decisionHint")}</p>
       <div className="mt-3 space-y-3">
         {request.variables.map((v) => (
@@ -98,7 +127,9 @@ export function DecisionCard({ request, onSubmit }: { request: DecisionRequest; 
   );
 }
 
-export function SimPanel({ log, variables, note }: { log: EngineEvent[]; variables: Record<string, CondValue>; note: "edit" | null }) {
+interface Picker { processes: SimProcess[]; procId?: string; startId?: string; locked: boolean; onProcess: (id: string) => void; onStart: (id: string) => void }
+
+export function SimPanel({ log, variables, note, picker }: { log: EngineEvent[]; variables: Record<string, CondValue>; note: "edit" | null; picker: Picker }) {
   const { t } = useI18n();
   const end = useRef<HTMLLIElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "nearest" }); }, [log.length]);
@@ -106,6 +137,26 @@ export function SimPanel({ log, variables, note }: { log: EngineEvent[]; variabl
   return (
     <div className="space-y-5 text-sm">
       {note && <p className="rounded-md bg-amber-50 p-2 text-xs text-amber-800">{t("simEditReset")}</p>}
+      {(picker.processes.length > 1 || (picker.processes[0]?.starts.length ?? 0) > 1) && (
+        <section className="space-y-3">
+          {picker.processes.length > 1 && (
+            <label className="block text-xs text-slate-500">{t("simProcess")}
+              <select value={picker.procId} disabled={picker.locked} onChange={(e) => picker.onProcess(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-800 disabled:opacity-50">
+                {picker.processes.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+          )}
+          {(picker.processes.find((p) => p.id === picker.procId)?.starts.length ?? 0) > 1 && (
+            <label className="block text-xs text-slate-500">{t("simStartEvent")}
+              <select value={picker.startId} disabled={picker.locked} onChange={(e) => picker.onStart(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm text-slate-800 disabled:opacity-50">
+                {picker.processes.find((p) => p.id === picker.procId)?.starts.map((st) => <option key={st.id} value={st.id}>{st.name}</option>)}
+              </select>
+            </label>
+          )}
+        </section>
+      )}
       <section>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">{t("simVariables")}</h3>
         {vars.length === 0 ? <p className="mt-2 text-xs text-slate-400">{t("simNoVariables")}</p> : (
