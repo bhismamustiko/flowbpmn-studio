@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { createGeminiCaller, DEFAULT_MODEL } from "@/features/ai/gemini";
+import { createGeminiCaller, DEFAULT_MODEL, DEFAULT_MODELS } from "@/features/ai/gemini";
 import { GenerateError } from "@/features/ai/errors";
 
 const ok = (text: string) => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }), { status: 200 });
@@ -26,6 +26,30 @@ describe("pemanggil Gemini", () => {
     const f = vi.fn(async () => ok("{}"));
     await caller(f as unknown as typeof fetch, { model: "gemini-lain" })("s", "u");
     expect((f.mock.calls[0] as unknown as [string])[0]).toContain("/models/gemini-lain:generateContent");
+  });
+
+  it("model bawaan saat ini adalah yang direkomendasikan Google untuk proyek baru", () => {
+    expect(DEFAULT_MODEL).toBe("gemini-3.5-flash-lite");
+  });
+
+  it("jika model tidak ditemukan (404), mencoba model berikutnya sampai berhasil", async () => {
+    const f = vi.fn().mockResolvedValueOnce(err(404)).mockResolvedValueOnce(err(404)).mockResolvedValueOnce(ok("{}"));
+    expect(await caller(f as unknown as typeof fetch)("s", "u")).toBe("{}");
+    const urls = f.mock.calls.map((c) => (c as unknown as [string])[0]);
+    expect(urls.map((u) => u.match(/models\/([^:]+):/)![1])).toEqual(DEFAULT_MODELS);
+  });
+
+  it("model yang Anda atur dicoba lebih dulu, lalu model cadangan", async () => {
+    const f = vi.fn().mockResolvedValueOnce(err(404)).mockResolvedValueOnce(ok("{}"));
+    await caller(f as unknown as typeof fetch, { model: "gemini-pilihan" })("s", "u");
+    const names = f.mock.calls.map((c) => (c as unknown as [string])[0].match(/models\/([^:]+):/)![1]);
+    expect(names).toEqual(["gemini-pilihan", DEFAULT_MODELS[0]]);
+  });
+
+  it("kesalahan selain 404 (misalnya kuota) tidak memicu pergantian model", async () => {
+    const f = vi.fn(async () => err(429));
+    expect(await code(caller(f as unknown as typeof fetch)("s", "u"))).toBe("provider_quota");
+    expect(f).toHaveBeenCalledTimes(1);
   });
 
   it("memetakan kesalahan penyedia ke kode yang jelas", async () => {

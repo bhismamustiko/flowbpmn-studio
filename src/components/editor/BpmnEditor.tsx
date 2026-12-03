@@ -8,6 +8,8 @@ import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n";
 import type { Key } from "@/lib/i18n/dict";
 import LangSwitch from "@/components/shared/LangSwitch";
+import { SyncBadge } from "@/components/shared/AccountMenu";
+import { useSync } from "@/features/sync/SyncProvider";
 import PropertiesPanel, { type PanelActions, type Selected } from "./PropertiesPanel";
 import ValidationPanel from "./ValidationPanel";
 import { DecisionCard, SimBar, SimPanel } from "./SimulationUI";
@@ -60,6 +62,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
   const [sel, setSel] = useState<Selected | null>(null);
   const [err, setErr] = useState("");
   const [tab, setTab] = useState<"props" | "valid" | "sim">("props");
+  const { requestSync } = useSync();
   const sim = useSimulation(modeler);
   const refreshFromXml = sim.refreshFromXml;
   const simReset = useRef(sim.reset);
@@ -78,12 +81,13 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
     try {
       const { xml } = await m.saveXML({ format: true });
       await saveProjectXml(projectId, xml);
+      requestSync(projectId);
       if (!dirty.current) setStatus("saved");
     } catch {
       dirty.current = true;
       setStatus("failed");
     }
-  }, [projectId]);
+  }, [projectId, requestSync]);
 
   const runValidation = useCallback(async () => {
     const m = modeler.current;
@@ -201,6 +205,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
         <span className="mx-2 h-5 w-px bg-white/20" />
         <button className={`${tb} bg-amber-400/90 !text-[#14213d] font-semibold hover:!bg-amber-300`} onClick={() => void checkNow()}>✓ {t("validate")}</button>
         <span className="flex-1" />
+        <span className="mr-3"><SyncBadge /></span>
         <span className={`mr-3 text-xs ${statusColor}`} role="status">● {t(STATUS_KEY[status])}</span>
         <button className={`${tb} bg-white/10`} onClick={() => void save()}>{t("save")}</button>
         <button className={tb} onClick={() => void exportXml()}>⇩ {t("exportXml")}</button>

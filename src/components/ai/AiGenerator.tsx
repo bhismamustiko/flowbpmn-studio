@@ -10,6 +10,7 @@ import ValidationPanel from "@/components/editor/ValidationPanel";
 import { MAX_DESCRIPTION, MIN_DESCRIPTION } from "@/features/ai/prompt";
 import type { ValidationIssue } from "@/features/bpmn/validator";
 import { createProject } from "@/features/projects/repository";
+import { useSync } from "@/features/sync/SyncProvider";
 import { useI18n } from "@/lib/i18n";
 import { dict, type Key } from "@/lib/i18n/dict";
 
@@ -30,6 +31,7 @@ function Preview({ xml }: { xml: string }) {
 export default function AiGenerator() {
   const { t } = useI18n();
   const router = useRouter();
+  const { requestSync } = useSync();
   const [desc, setDesc] = useState("");
   const [code, setCode] = useState(() => { try { return sessionStorage.getItem("flowbpmn-ai-code") ?? ""; } catch { return ""; } });
   const [busy, setBusy] = useState(false);
@@ -61,6 +63,7 @@ export default function AiGenerator() {
   const openInEditor = async () => {
     if (!result) return;
     const p = await createProject(result.title, result.xml);
+    requestSync(p.id);
     router.push(`/editor/${p.id}`);
   };
 

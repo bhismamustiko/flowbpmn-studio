@@ -161,6 +161,21 @@ const id = {
   aiErr_timeout: "Permintaan terlalu lama. Coba lagi.",
   aiErr_network: "Tidak dapat menghubungi server. Periksa koneksi internet Anda.",
   aiErr_unknown: "Terjadi kesalahan tak terduga. Coba lagi.",
+  authSignIn: "Masuk dengan Google",
+  authSignOut: "Keluar",
+  authError: "Gagal masuk dengan Google. Coba lagi.",
+  syncNow: "Sinkronkan",
+  syncSyncing: "Menyinkronkan…",
+  syncOk: "Tersinkron",
+  syncFailed: "Gagal sinkron",
+  syncPending: "Belum disinkronkan",
+  syncLocalOnly: "Hanya di perangkat ini",
+  syncConflict: "{n} proyek berkonflik. Versi dari perangkat lain disimpan sebagai salinan bertanda “(konflik)”. Periksa lalu hapus yang tidak diperlukan.",
+  conflictSuffix: "(konflik)",
+  syncErr_network: "Cloud tidak dapat dihubungi. Anda mungkin offline atau proyek Supabase sedang dijeda. Data di perangkat ini tetap aman.",
+  syncErr_auth: "Sesi login tidak berlaku atau akses ditolak. Coba keluar lalu masuk lagi.",
+  syncErr_cloud: "Cloud menolak permintaan. Pastikan skrip SQL sudah dijalankan di Supabase.",
+  dismiss: "Tutup",
 } as const;
 
 const en: Record<keyof typeof id, string> = {
@@ -326,6 +341,21 @@ const en: Record<keyof typeof id, string> = {
   aiErr_timeout: "The request took too long. Try again.",
   aiErr_network: "Cannot reach the server. Check your internet connection.",
   aiErr_unknown: "An unexpected error occurred. Try again.",
+  authSignIn: "Sign in with Google",
+  authSignOut: "Sign out",
+  authError: "Could not sign in with Google. Try again.",
+  syncNow: "Sync now",
+  syncSyncing: "Syncing…",
+  syncOk: "Synced",
+  syncFailed: "Sync failed",
+  syncPending: "Not synced yet",
+  syncLocalOnly: "This device only",
+  syncConflict: "{n} project(s) had conflicting edits. The other device’s version was saved as a copy marked “(conflict)”. Review it and delete what you don’t need.",
+  conflictSuffix: "(conflict)",
+  syncErr_network: "Cannot reach the cloud. You may be offline or the Supabase project is paused. Data on this device is safe.",
+  syncErr_auth: "Your session is no longer valid or access was denied. Try signing out and back in.",
+  syncErr_cloud: "The cloud rejected the request. Make sure the SQL script was run in Supabase.",
+  dismiss: "Close",
 };
 
 export const dict = { id, en };

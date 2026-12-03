@@ -3,12 +3,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
+import type { Key } from "@/lib/i18n/dict";
 import LangSwitch from "@/components/shared/LangSwitch";
+import AccountMenu from "@/components/shared/AccountMenu";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { useSync } from "@/features/sync/SyncProvider";
 import { isBpmnXml } from "@/features/bpmn/template";
-import { createProject, deleteProject, duplicateProject, listProjects, renameProject, type Project } from "@/features/projects/repository";
+import { createProject, deleteProject, duplicateProject, isDirty, listProjects, renameProject, type Project } from "@/features/projects/repository";
 
 export default function Dashboard() {
   const { t, lang } = useI18n();
+  const auth = useAuth();
+  const sync = useSync();
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -18,9 +24,9 @@ export default function Dashboard() {
     let active = true;
     listProjects().then((list) => { if (active) setProjects(list); });
     return () => { active = false; };
-  }, []);
+  }, [sync.tick]);
 
-  const onNew = async () => router.push(`/editor/${(await createProject(t("untitled"))).id}`);
+  const onNew = async () => { const p = await createProject(t("untitled")); sync.requestSync(p.id); router.push(`/editor/${p.id}`); };
 
   const onImport = async (file: File | undefined) => {
     if (!file) return;
@@ -30,15 +36,16 @@ export default function Dashboard() {
     const bad = (await validateBpmnXml(xml)).find((i) => i.code === "xmlInvalid");
     if (bad) { alert(`${t("invalidFile")}\n(${bad.detail ?? ""})`); return; }
     const p = await createProject(file.name.replace(/\.(bpmn|xml)$/i, ""), xml);
+    sync.requestSync(p.id);
     router.push(`/editor/${p.id}`);
   };
 
   const onRename = async (p: Project) => {
     const name = prompt(t("namePrompt"), p.name)?.trim();
-    if (name) { await renameProject(p.id, name); await refresh(); }
+    if (name) { await renameProject(p.id, name); await refresh(); sync.requestSync(p.id); }
   };
-  const onDuplicate = async (p: Project) => { await duplicateProject(p.id, t("copySuffix")); await refresh(); };
-  const onDelete = async (p: Project) => { if (confirm(t("confirmDelete"))) { await deleteProject(p.id); await refresh(); } };
+  const onDuplicate = async (p: Project) => { await duplicateProject(p.id, t("copySuffix")); await refresh(); sync.requestSync(); };
+  const onDelete = async (p: Project) => { if (confirm(t("confirmDelete"))) { await deleteProject(p.id); await refresh(); sync.requestSync(); } };
 
   const btn = "rounded-md px-3 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-100";
 
@@ -53,8 +60,19 @@ export default function Dashboard() {
           </svg>
           <span className="text-lg font-semibold tracking-tight">{t("appName")}</span>
         </div>
-        <LangSwitch />
+        <div className="flex items-center gap-4">
+          <AccountMenu />
+          <LangSwitch />
+        </div>
       </header>
+      {auth.error && <p className="bg-red-50 px-6 py-2 text-sm text-red-700" role="alert">{t("authError")}</p>}
+      {sync.error && <p className="bg-amber-50 px-6 py-2 text-sm text-amber-900" role="alert">{t(`syncErr_${sync.error}` as Key)}</p>}
+      {sync.conflicts > 0 && (
+        <p className="flex items-center justify-between bg-amber-100 px-6 py-2 text-sm text-amber-900" role="status">
+          <span>{t("syncConflict", { n: sync.conflicts })}</span>
+          <button onClick={sync.dismissConflicts} className="ml-4 rounded px-2 py-0.5 text-xs font-semibold hover:bg-amber-200">{t("dismiss")}</button>
+        </p>
+      )}
 
       <main className="mx-auto max-w-5xl px-6 py-12">
         <h1 className="max-w-2xl text-3xl font-semibold leading-tight text-[#14213d]">{t("tagline")}</h1>
@@ -77,6 +95,13 @@ export default function Dashboard() {
                 <Link href={`/editor/${p.id}`} className="block">
                   <div className="truncate text-base font-semibold text-[#14213d]">{p.name}</div>
                   <div className="mt-1 text-xs text-slate-500">{t("updated")}: {new Date(p.updatedAt).toLocaleString(lang === "id" ? "id-ID" : "en-US")}</div>
+                  {auth.user && (
+                    <div className="mt-1 text-xs">
+                      {p.sync && p.sync.ownerId !== auth.user.id ? <span className="text-slate-400">{t("syncLocalOnly")}</span>
+                        : isDirty(p) ? <span className="text-amber-700">⟳ {t("syncPending")}</span>
+                        : <span className="text-emerald-700">☁ {t("syncOk")}</span>}
+                    </div>
+                  )}
                 </Link>
                 <div className="mt-3 flex flex-wrap gap-1 border-t border-slate-100 pt-3">
                   <Link href={`/editor/${p.id}`} className={`${btn} !text-[#14213d] font-semibold`}>{t("open")}</Link>

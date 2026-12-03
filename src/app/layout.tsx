@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { I18nProvider } from "@/lib/i18n";
+import { AuthProvider } from "@/features/auth/AuthProvider";
+import { SyncProvider } from "@/features/sync/SyncProvider";
 
 export const metadata: Metadata = {
   title: "FlowBPMN Studio",
@@ -10,7 +12,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id">
-      <body><I18nProvider>{children}</I18nProvider></body>
+      <body><I18nProvider><AuthProvider><SyncProvider>{children}</SyncProvider></AuthProvider></I18nProvider></body>
     </html>
   );
 }
