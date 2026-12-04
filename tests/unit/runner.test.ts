@@ -112,3 +112,33 @@ describe("runner: gateway tanpa kondisi", () => {
     expect(log.events.at(-1)?.type).toBe("finish");
   });
 });
+
+describe("runner: paralel dan pesan antar-Pool", () => {
+  const HEAD = '<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" id="D" targetNamespace="x">';
+  const f = (id: string, s: string, t: string) => `<bpmn:sequenceFlow id="${id}" sourceRef="${s}" targetRef="${t}"/>`;
+  const PING = `${HEAD}<bpmn:collaboration id="C"><bpmn:participant id="Pa" name="A" processRef="P1"/><bpmn:participant id="Pb" name="B" processRef="P2"/>` +
+    `<bpmn:messageFlow id="mf1" sourceRef="K" targetRef="M2"/><bpmn:messageFlow id="mf2" sourceRef="R" targetRef="W"/></bpmn:collaboration>` +
+    `<bpmn:process id="P1"><bpmn:startEvent id="S1"/><bpmn:sendTask id="K" name="Kirim"/><bpmn:receiveTask id="W" name="Tunggu"/><bpmn:endEvent id="E1"/>${f("a1", "S1", "K")}${f("a2", "K", "W")}${f("a3", "W", "E1")}</bpmn:process>` +
+    `<bpmn:process id="P2"><bpmn:startEvent id="M2"><bpmn:messageEventDefinition/></bpmn:startEvent><bpmn:sendTask id="R" name="Balas"/><bpmn:endEvent id="E2"/>${f("b1", "M2", "R")}${f("b2", "R", "E2")}</bpmn:process></bpmn:definitions>`;
+
+  it("pesan dianimasikan sampai 100% dan seluruh simulasi selesai tanpa macet", async () => {
+    const { log, view } = makeView();
+    const moves: [string, number][] = [];
+    view.moveMessage = (id, p) => moves.push([id, p]);
+    const runner = new SimulationRunner(new SimulationEngine(await buildGraph(PING), { startId: "S1" }), view, fakeClock());
+    runner.speed = 1000;
+    await runner.run();
+    expect(log.status.at(-1)).toBe("completed");
+    for (const id of ["mf1", "mf2"]) expect(Math.max(...moves.filter(([m]) => m === id).map(([, p]) => p))).toBe(1);
+    expect(log.events.filter((e) => e.type === "message")).toHaveLength(2);
+  });
+
+  it("pesan dari pihak luar meminta konfirmasi lewat kartu keputusan, lalu selesai", async () => {
+    const xml = `${HEAD}<bpmn:collaboration id="C"><bpmn:participant id="Pa" name="Kita" processRef="P1"/><bpmn:participant id="Px" name="Luar"/><bpmn:messageFlow id="mf" sourceRef="Px" targetRef="Rx"/></bpmn:collaboration>` +
+      `<bpmn:process id="P1"><bpmn:startEvent id="S"/><bpmn:receiveTask id="Rx" name="Terima"/><bpmn:endEvent id="E"/>${f("f1", "S", "Rx")}${f("f2", "Rx", "E")}</bpmn:process></bpmn:definitions>`;
+    const { log, view } = makeView([{}]);
+    await (await setup(xml, view)).run();
+    expect(log.asked[0]).toMatchObject({ kind: "message", gatewayName: "Terima" });
+    expect(log.status).toEqual(["running", "waiting", "running", "completed"]);
+  });
+});

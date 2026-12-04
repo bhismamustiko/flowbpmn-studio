@@ -57,9 +57,9 @@ describe("validator BPMN", () => {
     expect(await codes(wrap(XOR('default="f3"', flow("f2", "G", "A", "foo bar baz"), flow("f3", "G", "B"))))).toContain("conditionInvalid"));
 
   it("elemen tidak didukung simulasi diberi peringatan, bukan error struktur", async () => {
-    const xml = wrap(`<bpmn:startEvent id="S"/><bpmn:parallelGateway id="PG" name="P"/><bpmn:endEvent id="E"/>${flow("f1", "S", "PG")}${flow("f2", "PG", "E")}`);
+    const xml = wrap(`<bpmn:startEvent id="S"/><bpmn:inclusiveGateway id="PG" name="P"/><bpmn:endEvent id="E"/>${flow("f1", "S", "PG")}${flow("f2", "PG", "E")}`);
     const issues = await validateBpmnXml(xml);
-    expect(issues).toEqual([expect.objectContaining({ level: "warning", code: "unsupported", elementId: "PG", type: "ParallelGateway" })]);
+    expect(issues).toEqual([expect.objectContaining({ level: "warning", code: "unsupported", elementId: "PG", type: "InclusiveGateway" })]);
   });
 
   it("elemen yang tidak terjangkau dari Start ditandai", async () => {

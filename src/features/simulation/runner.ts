@@ -5,7 +5,8 @@ export type RunnerStatus = "running" | "waiting" | "completed" | "error";
 /** Penghubung ke tampilan. Mesin tidak tahu apa pun tentang bpmn-js. */
 export interface SimView {
   onEvent(ev: EngineEvent): void;
-  moveToken(flowId: string, progress: number): void;
+  moveToken(flowId: string, progress: number, tokenId?: number): void;
+  moveMessage?(flowId: string, progress: number): void;
   askDecision(req: DecisionRequest): Promise<DecisionAnswer>;
   onStatus(s: RunnerStatus): void;
 }
@@ -56,7 +57,9 @@ export class SimulationRunner {
       switch (ev.type) {
         case "enter": await this.wait(ev.nodeType === "task" ? TIMING.task : TIMING.node); break;
         case "complete": await this.wait(TIMING.after); break;
-        case "take": { const id = ev.flowId; await this.wait(TIMING.flow, (p) => this.view.moveToken(id, p)); break; }
+        case "take": { const id = ev.flowId, tok = ev.tokenId; await this.wait(TIMING.flow, (p) => this.view.moveToken(id, p, tok)); break; }
+        case "wait": await this.wait(TIMING.after); break;
+        case "message": { const id = ev.flowId; await this.wait(TIMING.flow, (p) => this.view.moveMessage?.(id, p)); break; }
         case "decision": {
           this.view.onStatus("waiting");
           const answer = await Promise.race([this.view.askDecision(ev.request), this.cancelSignal]);

@@ -18,7 +18,7 @@ export interface ValidationIssue {
 }
 
 export const TASK_TYPES = new Set(["bpmn:Task", "bpmn:UserTask", "bpmn:ManualTask", "bpmn:ServiceTask", "bpmn:ScriptTask", "bpmn:SendTask", "bpmn:ReceiveTask", "bpmn:BusinessRuleTask"]);
-const SUPPORTED = new Set([...TASK_TYPES, "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:ExclusiveGateway", "bpmn:SequenceFlow", "bpmn:IntermediateCatchEvent", "bpmn:IntermediateThrowEvent"]);
+const SUPPORTED = new Set([...TASK_TYPES, "bpmn:StartEvent", "bpmn:EndEvent", "bpmn:ExclusiveGateway", "bpmn:SequenceFlow", "bpmn:IntermediateCatchEvent", "bpmn:IntermediateThrowEvent", "bpmn:ParallelGateway"]);
 const IGNORED = new Set(["bpmn:DataObject", "bpmn:DataObjectReference", "bpmn:DataStoreReference", "bpmn:TextAnnotation", "bpmn:Association", "bpmn:Group"]);
 
 const nameOf = (el: any): string => (el.name?.trim() as string) || el.id;

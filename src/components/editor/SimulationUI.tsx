@@ -19,7 +19,9 @@ export function formatEvent(ev: EngineEvent, t: T): { text: string; tone: "ok" |
       }
       return { text: t("sim_enter", { name: ev.nodeName }) + (ev.warning ? ` — ${t("w_unsupported", { name: ev.nodeName, type: ev.bpmnType })}` : ""), tone: ev.warning ? "warn" : "info" };
     }
-    case "complete": return { text: t("sim_complete", { name: ev.nodeName }), tone: "ok" };
+    case "complete": return { text: ev.merged?.length ? t("sim_merged", { n: ev.merged.length + 1, name: ev.nodeName }) : t("sim_complete", { name: ev.nodeName }), tone: "ok" };
+    case "wait": return { text: t(ev.reason === "join" ? "sim_waitJoin" : "sim_waitMsg", { name: ev.nodeName }), tone: "warn" };
+    case "message": return { text: t(ev.external ? "sim_messageExternal" : "sim_message", { from: ev.fromName, to: ev.toName }), tone: "info" };
     case "take": return { text: ev.flowName ? t("sim_takeLabeled", { from: ev.fromName, to: ev.toName, label: ev.flowName }) : t("sim_take", { from: ev.fromName, to: ev.toName }), tone: "info" };
     case "decision": return { text: t("sim_decision", { name: ev.request.gatewayName }), tone: "warn" };
     case "finish": return { text: t("sim_finish"), tone: "ok" };
@@ -73,6 +75,15 @@ export function DecisionCard({ request, onSubmit }: { request: DecisionRequest; 
   const box = "absolute left-1/2 top-4 w-[22rem] max-w-[calc(100%-2rem)] -translate-x-1/2 rounded-xl border border-amber-300 bg-white p-4 shadow-xl";
   const title = t("decisionTitle", { name: request.gatewayName });
 
+  if (request.kind === "message") {
+    return (
+      <div className={box} role="dialog" aria-label={title}>
+        <h3 className="text-sm font-semibold text-[#14213d]">✉ {t("decisionMsgTitle", { name: request.gatewayName })}</h3>
+        <p className="mt-1 text-xs text-slate-500">{t("decisionMsgHint", { from: (request.senders ?? []).join(", ") })}</p>
+        <button onClick={() => onSubmit({ values: {} })} className="mt-3 w-full rounded-lg bg-[#14213d] py-2 text-sm font-semibold text-white">{t("msgAccept")}</button>
+      </div>
+    );
+  }
   if (request.manual) {
     return (
       <div className={box} role="dialog" aria-label={title}>

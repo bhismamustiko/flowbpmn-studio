@@ -22,7 +22,9 @@ Setelah mengubah variabel apa pun: Redeploy.
 - Jangan hubungkan kartu pembayaran ke proyek Google Gemini jika ingin tetap gratis.
 
 ## Batasan yang diketahui
-- Simulasi: satu token per proses. Belum ada Parallel Gateway, Inclusive Gateway, sub-proses, pesan antar-Pool, timer sungguhan.
+- Simulasi mendukung banyak token: Parallel Gateway (pecah/gabung), pecahan implisit dari Task, dan pesan antar-Pool. Cabang paralel dianimasikan bergantian, bukan serentak.
+- Pilih Start Event awal di tab Simulasi. Pool lain hanya berjalan jika dipicu pesan (message start) atau menunggu pesan.
+- Belum ada: Inclusive Gateway, sub-proses, boundary event, timer sungguhan. Menunggu pesan dari pihak luar meminta konfirmasi Anda.
 - Event perantara dilewati otomatis dengan keterangan di log.
 - AI hanya memakai Start, Task, Gateway XOR, End. Mutu hasil bergantung pada deskripsi.
 - Paket gratis Gemini: isi deskripsi dapat dipakai Google untuk meningkatkan produknya. Jangan kirim data rahasia.

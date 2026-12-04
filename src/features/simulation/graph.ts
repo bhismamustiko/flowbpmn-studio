@@ -3,19 +3,20 @@ import { BpmnModdle } from "bpmn-moddle";
 import { parseCondition, type Condition } from "@/features/bpmn/condition";
 import { TASK_TYPES } from "@/features/bpmn/validator";
 
-export type SimNodeType = "start" | "task" | "end" | "xor" | "event" | "other";
+export type SimNodeType = "start" | "task" | "end" | "xor" | "and" | "event" | "other";
 export type EventKind = "message" | "timer" | "signal" | "other";
 export interface SimNode {
   id: string; name: string; type: SimNodeType; bpmnType: string; processId: string;
-  eventKind?: EventKind; catching?: boolean; outgoing: string[]; incoming: string[];
+  eventKind?: EventKind; catching?: boolean; outgoing: string[]; incoming: string[]; msgIn: string[]; msgOut: string[];
 }
 export interface SimFlow { id: string; name: string; source: string; target: string; conditionRaw: string; condition: Condition | null; isDefault: boolean }
+export interface SimMessage { id: string; name: string; source: string; target: string; fromName: string; toName: string }
 export interface SimProcess { id: string; name: string; starts: { id: string; name: string }[] }
-export interface SimGraph { nodes: Map<string, SimNode>; flows: Map<string, SimFlow>; processes: SimProcess[]; startId: string | null }
+export interface SimGraph { nodes: Map<string, SimNode>; flows: Map<string, SimFlow>; messages: Map<string, SimMessage>; processes: SimProcess[]; startId: string | null }
 
 const IGNORED = new Set(["bpmn:DataObject", "bpmn:DataObjectReference", "bpmn:DataStoreReference", "bpmn:TextAnnotation", "bpmn:Association", "bpmn:Group"]);
 const typeOf = (t: string): SimNodeType =>
-  t === "bpmn:StartEvent" ? "start" : t === "bpmn:EndEvent" ? "end" : t === "bpmn:ExclusiveGateway" ? "xor"
+  t === "bpmn:StartEvent" ? "start" : t === "bpmn:EndEvent" ? "end" : t === "bpmn:ExclusiveGateway" ? "xor" : t === "bpmn:ParallelGateway" ? "and"
   : t === "bpmn:IntermediateCatchEvent" || t === "bpmn:IntermediateThrowEvent" ? "event" : TASK_TYPES.has(t) ? "task" : "other";
 const kindOf = (el: any): EventKind => {
   const d = el.eventDefinitions?.[0]?.$type;
@@ -27,6 +28,7 @@ export async function buildGraph(xml: string): Promise<SimGraph> {
   const { rootElement: defs } = await new BpmnModdle().fromXML(xml);
   const nodes = new Map<string, SimNode>();
   const flows = new Map<string, SimFlow>();
+  const messages = new Map<string, SimMessage>();
   const processes: SimProcess[] = [];
   const rawFlows: any[] = [];
   const defaults = new Map<string, string>();
@@ -41,7 +43,7 @@ export async function buildGraph(xml: string): Promise<SimGraph> {
       if (el.$type === "bpmn:SequenceFlow") { rawFlows.push(el); continue; }
       if (IGNORED.has(el.$type)) continue;
       const type = typeOf(el.$type);
-      const node: SimNode = { id: el.id, name: el.name?.trim() ?? "", type, bpmnType: el.$type.replace("bpmn:", ""), processId: p.id, outgoing: [], incoming: [] };
+      const node: SimNode = { id: el.id, name: el.name?.trim() ?? "", type, bpmnType: el.$type.replace("bpmn:", ""), processId: p.id, outgoing: [], incoming: [], msgIn: [], msgOut: [] };
       if (type === "event") { node.eventKind = kindOf(el); node.catching = el.$type === "bpmn:IntermediateCatchEvent"; }
       nodes.set(el.id, node);
       if (type === "start") sp.starts.push({ id: el.id, name: node.name || el.id });
@@ -56,5 +58,17 @@ export async function buildGraph(xml: string): Promise<SimGraph> {
     nodes.get(s)!.outgoing.push(f.id);
     nodes.get(t)!.incoming.push(f.id);
   }
-  return { nodes, flows, processes, startId: processes.find((p) => p.starts.length)?.starts[0].id ?? null };
+  const parts = new Map<string, string>();
+  for (const r of defs.rootElements ?? []) if (r.$type === "bpmn:Collaboration") {
+    for (const pt of r.participants ?? []) parts.set(pt.id, pt.name?.trim() || pt.id);
+    for (const m of r.messageFlows ?? []) {
+      const s = m.sourceRef?.id, t = m.targetRef?.id;
+      if (!s || !t) continue;
+      const nm = (id: string) => nodes.get(id)?.name || parts.get(id) || id;
+      messages.set(m.id, { id: m.id, name: m.name?.trim() ?? "", source: s, target: t, fromName: nm(s), toName: nm(t) });
+      nodes.get(s)?.msgOut.push(m.id);
+      nodes.get(t)?.msgIn.push(m.id);
+    }
+  }
+  return { nodes, flows, messages, processes, startId: processes.find((p) => p.starts.length)?.starts[0].id ?? null };
 }

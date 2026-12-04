@@ -86,13 +86,8 @@ describe("mesin simulasi", () => {
     expect((await run(wrap(`<bpmn:task id="T"/>`))).events.at(-1)).toMatchObject({ type: "error", code: "noStart" });
   });
 
-  it("percabangan dari Task (tanpa XOR) ditolak, bukan ditebak", async () => {
-    const xml = wrap(`<bpmn:startEvent id="S"/><bpmn:task id="T" name="T"/><bpmn:endEvent id="E1"/><bpmn:endEvent id="E2"/>${flow("f1", "S", "T")}${flow("f2", "T", "E1")}${flow("f3", "T", "E2")}`);
-    expect((await run(xml)).events.at(-1)).toMatchObject({ type: "error", code: "unsupportedBranch", nodeId: "T" });
-  });
-
   it("elemen tidak didukung dengan satu alur keluar dilewati dengan peringatan", async () => {
-    const xml = wrap(`<bpmn:startEvent id="S"/><bpmn:parallelGateway id="PG" name="Paralel"/><bpmn:endEvent id="E"/>${flow("f1", "S", "PG")}${flow("f2", "PG", "E")}`);
+    const xml = wrap(`<bpmn:startEvent id="S"/><bpmn:inclusiveGateway id="PG" name="Inklusif"/><bpmn:endEvent id="E"/>${flow("f1", "S", "PG")}${flow("f2", "PG", "E")}`);
     const { events } = await run(xml);
     expect(events.find((e) => e.type === "enter" && e.nodeId === "PG")).toMatchObject({ warning: "unsupported" });
     expect(events.at(-1)?.type).toBe("finish");
