@@ -66,6 +66,7 @@ export default function Dashboard() {
         </div>
       </header>
       {auth.error && <p className="bg-red-50 px-6 py-2 text-sm text-red-700" role="alert">{t("authError")}</p>}
+      {auth.detail && !auth.user && <p className="break-words bg-red-50 px-6 py-2 text-sm text-red-700" role="alert">{t("authDetail", { msg: auth.detail })}</p>}
       {sync.error && <p className="bg-amber-50 px-6 py-2 text-sm text-amber-900" role="alert">{t(`syncErr_${sync.error}` as Key)}</p>}
       {sync.conflicts > 0 && (
         <p className="flex items-center justify-between bg-amber-100 px-6 py-2 text-sm text-amber-900" role="status">
