@@ -26,3 +26,7 @@ create policy "projects_select_own" on public.projects for select to authenticat
 create policy "projects_insert_own" on public.projects for insert to authenticated with check ((select auth.uid()) = user_id);
 create policy "projects_update_own" on public.projects for update to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
 create policy "projects_delete_own" on public.projects for delete to authenticated using ((select auth.uid()) = user_id);
+
+-- Izin tabel untuk pengguna yang sudah login (diperlukan di proyek Supabase baru).
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.projects to authenticated;

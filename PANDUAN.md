@@ -30,3 +30,8 @@ Setelah mengubah variabel apa pun: Redeploy.
 
 ## Memperbarui aplikasi
 Unggah folder/berkas yang berubah ke GitHub (Add file -> Upload files, seret folder utuh). Vercel membangun ulang otomatis.
+
+## Masalah umum
+- Login Google kembali ke alamat lain / "No API key found": pakai SATU alamat tetap (mis. https://flowbpmn-studio.vercel.app), bukan alamat deployment berkode acak. Isi alamat itu di Supabase (Site URL dan Redirect URLs), dan di Google (Authorized JavaScript origins). Hapus alamat berkode acak.
+- "Gagal sinkron": pastikan supabase/schema.sql sudah dijalankan penuh, termasuk dua baris grant di bagian bawah.
+- Proyek lokal tersimpan per alamat. Proyek di alamat berbeda tidak saling terlihat. Pindahkan lewat Ekspor XML lalu Impor.
