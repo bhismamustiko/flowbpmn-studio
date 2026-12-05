@@ -21,11 +21,15 @@ import { setTranslateLang, translateModule } from "@/features/bpmn/translate";
 type SaveStatus = "saved" | "saving" | "unsaved" | "failed";
 const STATUS_KEY: Record<SaveStatus, Key> = { saved: "saved", saving: "saving", unsaved: "unsaved", failed: "saveFailed" };
 
-const ELEMENTS: { type: string; label: Key; icon: string }[] = [
+const ELEMENTS: { type: string; label: Key; icon: string; def?: string }[] = [
   { type: "bpmn:StartEvent", label: "start", icon: "bpmn-icon-start-event-none" },
   { type: "bpmn:Task", label: "task", icon: "bpmn-icon-task" },
   { type: "bpmn:ExclusiveGateway", label: "gateway", icon: "bpmn-icon-gateway-xor" },
+  { type: "bpmn:ParallelGateway", label: "gatewayAnd", icon: "bpmn-icon-gateway-parallel" },
   { type: "bpmn:EndEvent", label: "end", icon: "bpmn-icon-end-event-none" },
+  { type: "bpmn:SendTask", label: "sendTask", icon: "bpmn-icon-send-task" },
+  { type: "bpmn:ReceiveTask", label: "receiveTask", icon: "bpmn-icon-receive-task" },
+  { type: "bpmn:IntermediateCatchEvent", label: "msgEvent", icon: "bpmn-icon-intermediate-event-catch-message", def: "bpmn:MessageEventDefinition" },
   { type: "bpmn:Participant", label: "pool", icon: "bpmn-icon-participant" },
 ];
 
@@ -142,11 +146,11 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  const startCreate = (ev: React.MouseEvent, type: string) => {
+  const startCreate = (ev: React.MouseEvent, type: string, def?: string) => {
     const m = modeler.current;
     if (!m) return;
     const f = m.get("elementFactory");
-    m.get("create").start(ev.nativeEvent, type === "bpmn:Participant" ? f.createParticipantShape(true) : f.createShape({ type }));
+    m.get("create").start(ev.nativeEvent, type === "bpmn:Participant" ? f.createParticipantShape(true) : f.createShape(def ? { type, eventDefinitionType: def } : { type }));
   };
   const zoom = (f: number) => { const c = modeler.current?.get("canvas"); if (c) c.zoom(c.zoom() * f); };
   const fit = () => modeler.current?.get("canvas").zoom("fit-viewport", "auto");
@@ -217,7 +221,7 @@ export default function BpmnEditor({ projectId }: { projectId: string }) {
         <aside className="flex w-28 flex-col gap-1 overflow-y-auto bg-[#1b2c4f] p-2 text-white">
           <div className="px-1 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-white/50">{t("palette")}</div>
           {ELEMENTS.map((e) => (
-            <button key={e.type} onMouseDown={(ev) => startCreate(ev, e.type)} title={t("paletteHint")}
+            <button key={e.type} onMouseDown={(ev) => startCreate(ev, e.type, e.def)} title={t("paletteHint")}
               className="flex cursor-grab flex-col items-center gap-1 rounded-lg px-1 py-2 text-[11px] hover:bg-white/10 active:cursor-grabbing">
               <span className={`${e.icon} text-2xl`} />{t(e.label)}
             </button>
