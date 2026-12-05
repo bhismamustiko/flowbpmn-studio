@@ -25,6 +25,8 @@ export function formatEvent(ev: EngineEvent, t: T): { text: string; tone: "ok" |
     case "finish": return { text: t("sim_finish"), tone: "ok" };
     case "error": return { text: t(`e_${ev.code}` as Key, { name: ev.nodeName ?? "", detail: ev.detail ?? "", n: ev.max }), tone: "err" };
   }
+  // Semua tipe EngineEvent sudah ditangani di atas; ini hanya agar TypeScript tahu fungsi selalu mengembalikan nilai.
+  return { text: "", tone: "info" };
 }
 
 const toneCls = { ok: "text-emerald-700", warn: "text-amber-700", err: "font-semibold text-red-700", info: "text-slate-600" };
